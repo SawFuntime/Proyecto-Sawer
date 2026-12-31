@@ -22,7 +22,20 @@
     <style>
         .oculto { display: none !important; }
         .foto-perfil { width: 45px; height: 45px; object-fit: cover; border-radius: 50%; border: 2px solid rgb(155, 0, 0); flex-shrink: 0; }
-        #pizarra { cursor: crosshair; touch-action: none; }
+        #pizarra { cursor: default; touch-action: none; }
+        #pizarra.dibujando-activo { cursor: none !important; }
+        #pizarra.relleno-activo { cursor: crosshair !important; }
+        #cursor-personalizado {
+            position: absolute;
+            pointer-events: none;
+            z-index: 30;
+            width: 36px;
+            height: 36px;
+            object-fit: contain;
+            display: none;
+            transform: translate(0, -100%);
+            user-select: none;
+        }
         
         .btn-color { 
             width: 28px; height: 28px; border-radius: 6px; border: 2px solid rgba(255,255,255,0.1); 
@@ -220,11 +233,13 @@
 
                 <div class="bg-white rounded-xl flex-grow relative overflow-hidden shadow-2xl border border-gray-800 touch-none">
                     <canvas id="pizarra" width="900" height="600" class="absolute top-0 left-0 w-full h-full"></canvas>
+                    <img id="cursor-personalizado" src="cursorsawerillo.png" alt="cursor">
                 </div>
                 
                 <div id="panel-herramientas" class="bg-sawer-panel/90 backdrop-blur-md border border-gray-800 rounded-xl p-2 md:p-4 flex flex-wrap lg:flex-nowrap justify-between items-center shadow-lg gap-2">
                     <div class="flex gap-2 border-r border-gray-700 pr-2 md:pr-4">
                         <button id="btn-lapiz" onclick="seleccionarHerramienta('lapiz')" class="btn-herramienta herramienta-activa" title="Lápiz"><svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>
+                        <button id="btn-relleno" onclick="seleccionarHerramienta('relleno')" class="btn-herramienta" title="Bote de pintura (Rellenar)"><svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11l-8-8-8.6 8.6a2 2 0 000 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11zM5 2l5 5M2 13h15M22 20a2 2 0 11-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"></path></svg></button>
                         <button id="btn-goma" onclick="seleccionarHerramienta('goma')" class="btn-herramienta" title="Goma de borrar"><svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
                     </div>
                     
@@ -871,6 +886,89 @@
         let canvas, ctx, pintando = false, colorActual = "#000000", herramientaActual = 'lapiz';
         const paleta = [ "#000000", "#333333", "#777777", "#ffffff", "#9b0000", "#ff0000", "#ff6600", "#ffcc00", "#00cc00", "#006600", "#00cccc", "#0066cc", "#0000ff", "#6600cc", "#cc00cc", "#ff99cc", "#ffcccc", "#663300", "#996633", "#cc9966" ];
 
+        function actualizarCursorVisual() {
+            const cursorEl = document.getElementById('cursor-personalizado');
+            if (!canvas || !cursorEl) return;
+
+            canvas.classList.remove('dibujando-activo', 'relleno-activo');
+
+            if (soyElDibujante && window.estadoGlobalJuego === 'jugando') {
+                if (herramientaActual === 'relleno') {
+                    canvas.classList.add('relleno-activo');
+                    cursorEl.style.display = 'none';
+                } else {
+                    canvas.classList.add('dibujando-activo');
+                    cursorEl.src = herramientaActual === 'goma' ? 'gomasawerillo.png' : 'cursorsawerillo.png';
+                }
+            } else {
+                cursorEl.style.display = 'none';
+            }
+        }
+
+        // --- ALGORITMO DE BOTE DE PINTURA (FLOOD FILL) ---
+        function hexARgb(hex) {
+            const limpio = hex.replace('#', '');
+            return [
+                parseInt(limpio.substring(0, 2), 16),
+                parseInt(limpio.substring(2, 4), 16),
+                parseInt(limpio.substring(4, 6), 16)
+            ];
+        }
+
+        function rellenarZona(startX, startY, colorHex) {
+            const x0 = Math.floor(startX);
+            const y0 = Math.floor(startY);
+            const w = canvas.width;
+            const h = canvas.height;
+            if (x0 < 0 || x0 >= w || y0 < 0 || y0 >= h) return;
+
+            const imageData = ctx.getImageData(0, 0, w, h);
+            const data = imageData.data;
+            const [fillR, fillG, fillB] = hexARgb(colorHex);
+
+            const startIdx = (y0 * w + x0) * 4;
+            const targetR = data[startIdx];
+            const targetG = data[startIdx + 1];
+            const targetB = data[startIdx + 2];
+
+            // Evitar rellenar si ya es prácticamente el mismo color
+            if (Math.abs(targetR - fillR) < 5 && Math.abs(targetG - fillG) < 5 && Math.abs(targetB - fillB) < 5) {
+                return;
+            }
+
+            const tolerancia = 32;
+            const visitados = new Uint8Array(w * h);
+            const pila = [x0, y0];
+
+            while (pila.length > 0) {
+                const y = pila.pop();
+                const x = pila.pop();
+                const pos = y * w + x;
+
+                if (visitados[pos]) continue;
+                const idx = pos * 4;
+
+                if (
+                    Math.abs(data[idx] - targetR) <= tolerancia &&
+                    Math.abs(data[idx + 1] - targetG) <= tolerancia &&
+                    Math.abs(data[idx + 2] - targetB) <= tolerancia
+                ) {
+                    visitados[pos] = 1;
+                    data[idx] = fillR;
+                    data[idx + 1] = fillG;
+                    data[idx + 2] = fillB;
+                    data[idx + 3] = 255;
+
+                    if (x > 0) pila.push(x - 1, y);
+                    if (x < w - 1) pila.push(x + 1, y);
+                    if (y > 0) pila.push(x, y - 1);
+                    if (y < h - 1) pila.push(x, y + 1);
+                }
+            }
+
+            ctx.putImageData(imageData, 0, 0);
+        }
+
         function inicializarCanvas() {
             const containerPaleta = document.getElementById('paleta-colores'); 
             containerPaleta.innerHTML = '';
@@ -880,18 +978,31 @@
             });
             
             canvas = document.getElementById('pizarra'); 
-            ctx = canvas.getContext('2d', { alpha: false }); 
+            ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true }); 
             ctx.lineCap = 'round'; 
             ctx.lineJoin = 'round'; 
             ctx.fillStyle = "#ffffff"; 
             ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const cursorEl = document.getElementById('cursor-personalizado');
+            const moverCursorPersonalizado = (e) => {
+                if (!soyElDibujante || window.estadoGlobalJuego !== 'jugando' || herramientaActual === 'relleno') {
+                    cursorEl.style.display = 'none';
+                    return;
+                }
+                const rect = canvas.getBoundingClientRect();
+                cursorEl.style.left = (e.clientX - rect.left) + 'px';
+                cursorEl.style.top = (e.clientY - rect.top) + 'px';
+                cursorEl.style.display = 'block';
+            };
             
             canvas.addEventListener('mousedown', iniciarTrazo); 
             canvas.addEventListener('mouseup', terminarTrazo); 
-            canvas.addEventListener('mousemove', dibujar); 
-            canvas.addEventListener('mouseout', terminarTrazo);
+            canvas.addEventListener('mousemove', (e) => { moverCursorPersonalizado(e); dibujar(e); }); 
+            canvas.addEventListener('mouseenter', moverCursorPersonalizado);
+            canvas.addEventListener('mouseout', () => { cursorEl.style.display = 'none'; terminarTrazo(); });
             
-            canvas.addEventListener('touchstart', (e) => { e.preventDefault(); iniciarTrazo(e.touches[0]); }, { passive: false }); 
+            canvas.addEventListener('touchstart', (e) => { e.preventDefault(); cursorEl.style.display = 'none'; iniciarTrazo(e.touches[0]); }, { passive: false }); 
             canvas.addEventListener('touchmove', (e) => { e.preventDefault(); dibujar(e.touches[0]); }, { passive: false }); 
             canvas.addEventListener('touchend', terminarTrazo);
 
@@ -950,7 +1061,7 @@
 
         window.cambiarColor = (colorSeleccionado, elementoBtn) => { 
             colorActual = colorSeleccionado; 
-            seleccionarHerramienta('lapiz'); 
+            if (herramientaActual === 'goma') seleccionarHerramienta('lapiz'); 
             document.querySelectorAll('.btn-color').forEach(b => b.classList.remove('color-activo')); 
             if(elementoBtn) elementoBtn.classList.add('color-activo'); 
         };
@@ -958,8 +1069,10 @@
         window.seleccionarHerramienta = (herramientaStr) => { 
             herramientaActual = herramientaStr; 
             document.getElementById('btn-lapiz').classList.remove('herramienta-activa'); 
+            document.getElementById('btn-relleno').classList.remove('herramienta-activa'); 
             document.getElementById('btn-goma').classList.remove('herramienta-activa'); 
             document.getElementById('btn-' + herramientaStr).classList.add('herramienta-activa'); 
+            actualizarCursorVisual();
         };
         
         function obtenerC(eventoMouse) { 
@@ -989,8 +1102,15 @@
         function iniciarTrazo(e) { 
             if(!soyElDibujante || window.estadoGlobalJuego !== 'jugando') return; 
             
+            const coord = obtenerC(e);
+
+            if (herramientaActual === 'relleno') {
+                rellenarZona(coord.x, coord.y, colorActual);
+                envTrazo(coord.x, coord.y, 'fill', 1);
+                return;
+            }
+
             pintando = true; 
-            const coord = obtenerC(e); 
             const grosorSize = document.getElementById('grosor-lapiz').value; 
             const opacidadVal = document.getElementById('opacidad-lapiz').value;
             
@@ -1098,6 +1218,7 @@
                 const idDibujanteFirebase = stateData.dibujanteActual;
                 soyElDibujante = (idDibujanteFirebase === window.miJugadorId);
                 actualizarIndicadorDibujante();
+                actualizarCursorVisual();
 
                 const divOverlaySelect = document.getElementById('overlay-seleccion'); 
                 const divOverlayResult = document.getElementById('overlay-resultados');
@@ -1267,6 +1388,11 @@
             onChildAdded(ref(db, `salas/${window.salaActualId}/trazos`), (snap) => {
                 const tr = snap.val(); 
                 if (tr.uid === window.miJugadorId) return; 
+
+                if (tr.t === 'fill') {
+                    rellenarZona(tr.x, tr.y, tr.c);
+                    return;
+                }
                 
                 ctx.strokeStyle = tr.c; 
                 ctx.fillStyle = tr.c; 
