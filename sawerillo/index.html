@@ -24,17 +24,16 @@
         .foto-perfil { width: 45px; height: 45px; object-fit: cover; border-radius: 50%; border: 2px solid rgb(155, 0, 0); flex-shrink: 0; }
         #pizarra { cursor: default; touch-action: none; }
         #pizarra.dibujando-activo { cursor: none !important; }
-        #pizarra.relleno-activo { cursor: crosshair !important; }
         #cursor-personalizado {
             position: absolute;
             pointer-events: none;
             z-index: 30;
-            width: 36px;
-            height: 36px;
-            object-fit: contain;
+            font-size: 28px;
+            line-height: 1;
             display: none;
             transform: translate(0, -100%);
             user-select: none;
+            filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
         }
         
         .btn-color { 
@@ -233,7 +232,7 @@
 
                 <div class="bg-white rounded-xl flex-grow relative overflow-hidden shadow-2xl border border-gray-800 touch-none">
                     <canvas id="pizarra" width="900" height="600" class="absolute top-0 left-0 w-full h-full"></canvas>
-                    <img id="cursor-personalizado" src="cursorsawerillo.png" alt="cursor">
+                    <div id="cursor-personalizado">✏️</div>
                 </div>
                 
                 <div id="panel-herramientas" class="bg-sawer-panel/90 backdrop-blur-md border border-gray-800 rounded-xl p-2 md:p-4 flex flex-wrap lg:flex-nowrap justify-between items-center shadow-lg gap-2">
@@ -891,17 +890,20 @@
             const cursorEl = document.getElementById('cursor-personalizado');
             if (!canvas || !cursorEl) return;
 
-            canvas.classList.remove('dibujando-activo', 'relleno-activo');
-
             if (soyElDibujante && window.estadoGlobalJuego === 'jugando') {
-                if (herramientaActual === 'relleno') {
-                    canvas.classList.add('relleno-activo');
-                    cursorEl.style.display = 'none';
+                canvas.classList.add('dibujando-activo');
+                if (herramientaActual === 'goma') {
+                    cursorEl.textContent = '🧽';
+                    cursorEl.style.transform = 'translate(-50%, -50%)';
+                } else if (herramientaActual === 'relleno') {
+                    cursorEl.textContent = '🪣';
+                    cursorEl.style.transform = 'translate(-20%, -80%)';
                 } else {
-                    canvas.classList.add('dibujando-activo');
-                    cursorEl.src = herramientaActual === 'goma' ? 'gomasawerillo.png' : 'cursorsawerillo.png';
+                    cursorEl.textContent = '✏️';
+                    cursorEl.style.transform = 'translate(0, -100%)';
                 }
             } else {
+                canvas.classList.remove('dibujando-activo');
                 cursorEl.style.display = 'none';
             }
         }
@@ -987,7 +989,7 @@
 
             const cursorEl = document.getElementById('cursor-personalizado');
             const moverCursorPersonalizado = (e) => {
-                if (!soyElDibujante || window.estadoGlobalJuego !== 'jugando' || herramientaActual === 'relleno') {
+                if (!soyElDibujante || window.estadoGlobalJuego !== 'jugando') {
                     cursorEl.style.display = 'none';
                     return;
                 }
